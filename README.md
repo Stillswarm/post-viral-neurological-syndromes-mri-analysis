@@ -12,6 +12,12 @@ This repository contains the project presentation and supporting material for a 
 
 The presentation covers the motivation, literature survey, recent research progress, research gap, objectives, proposed technical workflow, candidate training data sources, iteration and evaluation plan, conclusion, and references. It presents a research proposal; it does not report a clinically validated diagnostic system or completed model results.
 
+## Quick demo (Google Colab)
+
+Open `notebooks/demo_colab.ipynb` in [Colab](https://colab.research.google.com/github/Stillswarm/post-viral-neurological-syndromes-mri-analysis/blob/main/notebooks/demo_colab.ipynb) and choose Runtime > Run all. It downloads the public dataset, trains the model and predicts on three sample inputs. Locally: `pip install -r requirements-model.txt pandas joblib && python scripts/demo.py`.
+
+The demo model is a six-feature logistic regression with near-chance accuracy (ROC-AUC about 0.55). It illustrates the pipeline only and is not a diagnostic tool.
+
 ## Project team
 
 - **Researchers:** Abhinav Kr Srivastava (2023UG1070), Aishwary Dixit (2023UG1049)
