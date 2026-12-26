@@ -10,13 +10,21 @@ This repository contains the project presentation and supporting material for a 
 - `scripts/train_screening_baseline.py` — exploratory repeated-CV screening baseline.
 - `scripts/evaluate_threshold_calibration.py` — nested threshold selection and calibration summary.
 
-The presentation covers the motivation, literature survey, recent research progress, research gap, objectives, proposed technical workflow, candidate training data sources, iteration and evaluation plan, conclusion, and references. It presents a research proposal; it does not report a clinically validated diagnostic system or completed model results.
+The presentation covers the motivation, literature survey, recent research progress, research gap, objectives, proposed technical workflow, candidate training data sources, iteration and evaluation plan, conclusion, and references. The pilot model is a near-chance demonstration of the pipeline; it is not a clinically validated diagnostic system.
 
 ## Quick demo (Google Colab)
 
 Open `notebooks/demo_colab.ipynb` in [Colab](https://colab.research.google.com/github/Stillswarm/post-viral-neurological-syndromes-mri-analysis/blob/main/notebooks/demo_colab.ipynb) and choose Runtime > Run all. It downloads the public dataset, trains the model and predicts on three sample inputs. Locally: `pip install -r requirements-model.txt pandas joblib && python scripts/demo.py`.
 
 The demo model is a six-feature logistic regression with near-chance accuracy (ROC-AUC about 0.55). It illustrates the pipeline only and is not a diagnostic tool.
+
+## Report and presentation
+
+- `presentation/Minor_Project_Presentation.pptx` — final presentation (IIIT Ranchi template).
+- `report/BTech_Minor_Project_Report.docx` — project report (IIIT Ranchi B.Tech thesis format).
+- `templates/` — the official PPT and thesis templates. Rebuild with `PYTHONPATH=scripts python scripts/make_figures.py && PYTHONPATH=scripts python scripts/build_presentation.py && PYTHONPATH=scripts python scripts/build_thesis.py` (the thesis build needs LibreOffice to compute table-of-contents page numbers).
+
+The earlier proposal deck is kept as `presentation/post_viral_mri_research_template_final.pptx`.
 
 ## Project team
 
