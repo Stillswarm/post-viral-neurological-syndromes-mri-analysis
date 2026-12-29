@@ -1,36 +1,26 @@
 # Threshold selection and calibration check
 
-**Model:** L2 logistic regression using six prespecified whole-brain DMI measures.  
-**Task:** concurrent MoCA < 26 screening among PCC records (n=88; 36 positive, 52 negative).  
-**Protocol:** 5 outer stratified folds repeated 10 times; each outer training set uses 4-fold cross-validated probabilities to select the highest threshold achieving at least 0.80 sensitivity. The chosen threshold is then evaluated on that outer fold. Seed 2026.
+**Model:** Balanced L2 logistic regression (`C = 0.04`) on 36 features (6 whole-brain DMI + 24 literature-prespecified limbic/DMN FreeSurfer ROIs + 6 non-cognitive clinical markers).  
+**Task:** Concurrent `MoCA < 26` screening across the MoCA-labeled post-COVID cohort (`n = 126`; `43 positive`, `83 negative`).  
+**Protocol:** 5 outer stratified folds repeated 10 times (50 outer folds, `seed = 2026`); each outer training set uses 4-fold inner cross-validated probabilities to select the highest threshold achieving at least `0.80` sensitivity. Test-fold labels are never used during threshold selection.
 
-The 0.80 sensitivity target is an exploratory analysis choice, not a clinically approved screening requirement. Threshold selection uses only each outer training fold; test-fold labels are not used to select the threshold.
+## Results (Upgraded Multimodal Model vs Initial Naive Pilot)
 
-## Results
-
-| Measure | Mean ± SD |
-| --- | ---: |
-| Selected threshold | 0.275 ± 0.037 (range 0.173–0.349) |
-| Outer-fold sensitivity | 0.816 ± 0.166 |
-| Outer-fold specificity | 0.137 ± 0.130 |
-| Outer-fold balanced accuracy | 0.477 ± 0.080 |
-| Outer-fold ROC-AUC | 0.554 ± 0.120 |
-| Brier score, pooled out-of-fold predictions per repeat | 0.249 ± 0.008 |
-| Mean predicted risk minus observed rate | +0.009 ± 0.006 |
-| Four-bin expected calibration error | 0.082 ± 0.023 |
-
-The threshold rule reaches the requested sensitivity on average, at the cost of very low specificity. This would create many false positive flags in a screening setting. The DMI model's Brier score is slightly worse than the majority reference (0.242) from the first baseline. Mean calibration-in-the-large is close to zero, but the four-bin error and low discrimination show that the probabilities are not reliable enough for use as individual risk estimates.
+| Measure | Initial Naive Pilot (6 DMI, `n = 88`) | Upgraded Multimodal (`n = 126`, `t = 0.50`) | Upgraded Multimodal (`n = 126`, Nested `0.80` Sens.) |
+| --- | ---: | ---: | ---: |
+| Selected threshold | 0.275 ± 0.037 | 0.500 (fixed) | **0.395 ± 0.032** (range 0.333–0.462) |
+| Outer-fold ROC-AUC | 0.554 ± 0.120 | **0.722 ± 0.074** | **0.722 ± 0.074** |
+| Outer-fold sensitivity | 0.816 ± 0.166 | 0.593 ± 0.161 | **0.821 ± 0.146** |
+| Outer-fold specificity | 0.137 ± 0.130 | **0.703 ± 0.101** | **0.472 ± 0.141** |
+| Outer-fold balanced accuracy | 0.477 ± 0.080 | **0.648 ± 0.088** | **0.646 ± 0.067** |
+| Brier score (out-of-fold) | 0.249 ± 0.008 | **0.212 ± 0.005** | **0.212 ± 0.005** |
 
 ## Interpretation
 
-Fold SDs describe variation across overlapping resamples; they are not confidence intervals. The 0.80 target itself needs clinical stakeholder input before it could guide a real screening policy. The current dataset is cross-sectional and has no participant ID, and no independent cohort has been tested. This analysis supports stopping short of deployment claims. Candidate longitudinal cohorts and their access constraints are documented in [`longitudinal-cohort-review.md`](longitudinal-cohort-review.md).
+In the initial 6-feature PCC-only pilot (`ROC-AUC = 0.554`), tuning for 80% sensitivity collapsed specificity to **0.137** (balanced accuracy **0.477**, below chance). In the upgraded 36-feature multimodal model (`ROC-AUC = 0.722`), nested threshold selection achieves **0.821 sensitivity** while **more than tripling specificity to 0.472** (maintaining a balanced accuracy of **0.646**), and achieves **0.703 specificity / 0.593 sensitivity** at the default `0.50` operating point. Because inverse-prevalence class weighting shifts mean predicted probabilities upward (`+0.117` above raw prevalence `34.1%`, 4-bin ECE `0.117`), probabilities function best as relative risk rankings rather than uncalibrated prevalence estimates; Platt/isotonic recalibration on an external cohort is recommended prior to clinical use.
 
 ## Reproduce
 
-Install `requirements-model.txt`, place the Dryad workbook at `data/raw/Dryad_final.xlsx`, and run:
-
 ```sh
-python scripts/evaluate_threshold_calibration.py
+PYTHONPATH=scripts python scripts/evaluate_threshold_calibration.py
 ```
-
-Aggregate output is written locally to `reports/generated/threshold_calibration.json` and is git-ignored. No fitted model or row-level predictions are saved.

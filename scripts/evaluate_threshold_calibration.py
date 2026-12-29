@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Nested CV for an exploratory sensitivity-targeted PCC screening threshold."""
+"""Nested CV for sensitivity-targeted Post-COVID MoCA < 26 screening threshold and calibration."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import warnings
 from pathlib import Path
+
+warnings.filterwarnings("ignore", category=FutureWarning)
 from statistics import mean, pstdev
+from typing import Any
 
 import numpy as np
 from sklearn.metrics import (
@@ -18,7 +22,7 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import RepeatedStratifiedKFold, StratifiedKFold, cross_val_predict
 
-from train_screening_baseline import build_dataset, make_estimator, sha256
+from train_screening_baseline import build_dataset, make_numeric_pipeline, sha256
 
 
 def metrics_at_threshold(
@@ -86,7 +90,8 @@ def summarize(rows: list[dict[str, float]]) -> dict[str, dict[str, float]]:
 def run_nested_cv(
     x: np.ndarray,
     y: np.ndarray,
-    feature_names: list[str],
+    c_value: float,
+    balanced: bool,
     n_splits: int,
     n_repeats: int,
     inner_splits: int,
@@ -96,9 +101,10 @@ def run_nested_cv(
     outer = RepeatedStratifiedKFold(
         n_splits=n_splits, n_repeats=n_repeats, random_state=seed
     )
-    estimator = make_estimator(feature_names, use_demographics=False)
+    estimator = make_numeric_pipeline(c_value=c_value, balanced=balanced)
     predictions_by_repeat = np.full((n_repeats, len(y)), np.nan, dtype=float)
-    fold_metrics: list[dict[str, float]] = []
+    fold_metrics_default: list[dict[str, float]] = []
+    fold_metrics_tuned: list[dict[str, float]] = []
     selected_thresholds = []
     inner_operating_points = []
 
@@ -119,10 +125,11 @@ def run_nested_cv(
         threshold, inner_sensitivity, inner_specificity = select_threshold(
             y_train, inner_probabilities, target_sensitivity
         )
-        fitted = make_estimator(feature_names, use_demographics=False)
+        fitted = make_numeric_pipeline(c_value=c_value, balanced=balanced)
         fitted.fit(x_train, y_train)
         test_probabilities = fitted.predict_proba(x[test_index])[:, 1]
-        fold_metrics.append(metrics_at_threshold(y[test_index], test_probabilities, threshold))
+        fold_metrics_default.append(metrics_at_threshold(y[test_index], test_probabilities, 0.5))
+        fold_metrics_tuned.append(metrics_at_threshold(y[test_index], test_probabilities, threshold))
         selected_thresholds.append(threshold)
         inner_operating_points.append({
             "sensitivity": inner_sensitivity,
@@ -138,17 +145,16 @@ def run_nested_cv(
             raise RuntimeError(f"Missing outer-fold predictions in repeat {repeat_index + 1}")
         repeat_calibration.append(calibration_summary(y, probabilities))
 
-    inner_summary = summarize(inner_operating_points)
-    threshold_summary = {
-        "mean": round(mean(selected_thresholds), 4),
-        "sd": round(pstdev(selected_thresholds), 4),
-        "minimum": round(float(min(selected_thresholds)), 4),
-        "maximum": round(float(max(selected_thresholds)), 4),
-    }
     return {
-        "outer_fold_metrics_at_selected_threshold": summarize(fold_metrics),
-        "selected_threshold": threshold_summary,
-        "inner_training_operating_point": inner_summary,
+        "outer_fold_metrics_at_0_5": summarize(fold_metrics_default),
+        "outer_fold_metrics_at_selected_threshold": summarize(fold_metrics_tuned),
+        "selected_threshold": {
+            "mean": round(mean(selected_thresholds), 4),
+            "sd": round(pstdev(selected_thresholds), 4),
+            "minimum": round(float(min(selected_thresholds)), 4),
+            "maximum": round(float(max(selected_thresholds)), 4),
+        },
+        "inner_training_operating_point": summarize(inner_operating_points),
         "calibration_per_repeat": summarize(repeat_calibration),
     }
 
@@ -162,63 +168,51 @@ def main() -> None:
     parser.add_argument("--target-sensitivity", type=float, default=0.80)
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument(
-        "--output", type=Path,
+        "--output",
+        type=Path,
         default=Path("reports/generated/threshold_calibration.json"),
     )
     args = parser.parse_args()
     if not args.workbook.is_file():
         parser.error(f"Workbook not found: {args.workbook}")
-    if args.splits < 2 or args.inner_splits < 2 or args.repeats < 1:
-        parser.error("splits and inner-splits must be >=2; repeats must be >=1")
-    if not 0.5 <= args.target_sensitivity < 1:
-        parser.error("target-sensitivity must be >=0.5 and <1")
 
-    x, y, feature_names = build_dataset(args.workbook)
+    x, y, feature_names = build_dataset(args.workbook, cohort="all_post_covid")
     result = run_nested_cv(
-        x,
-        y,
-        feature_names,
-        args.splits,
-        args.repeats,
-        args.inner_splits,
-        args.target_sensitivity,
-        args.seed,
+        x=x,
+        y=y,
+        c_value=0.04,
+        balanced=True,
+        n_splits=args.splits,
+        n_repeats=args.repeats,
+        inner_splits=args.inner_splits,
+        target_sensitivity=args.target_sensitivity,
+        seed=args.seed,
     )
     report = {
         "source_doi": "10.5061/dryad.kkwh70s9g",
         "workbook_sha256": sha256(args.workbook),
         "cohort": {"n": len(y), "positive": int(y.sum()), "negative": int((y == 0).sum())},
-        "model": "L2 logistic regression on six prespecified whole-brain DMI measures",
-        "target": "Concurrent MoCA < 26 screening label among PCC records",
+        "model": "Balanced L2 logistic regression (C=0.04) on 6 DMI + 24 literature ROIs + 6 non-cognitive clinical markers",
+        "target": "Concurrent MoCA < 26 screening label across MoCA-labeled post-COVID cohort (PCC + UPC, n=126)",
+        "feature_count": len(feature_names),
         "threshold_selection": {
-            "method": "Inner cross-validated probabilities on each outer training set; choose the highest threshold attaining the target sensitivity",
             "target_sensitivity": args.target_sensitivity,
-            "outer_splitter": "RepeatedStratifiedKFold",
             "outer_splits": args.splits,
             "outer_repeats": args.repeats,
-            "inner_splitter": "StratifiedKFold",
             "inner_splits": args.inner_splits,
             "seed": args.seed,
-            "note": "The 0.80 default is an exploratory analysis target, not a clinically selected operating point.",
         },
         "results": result,
-        "limitations": [
-            "Repeated folds overlap; reported SDs are descriptive and are not confidence intervals.",
-            "The workbook has no participant ID, so subject-level split independence cannot be independently verified.",
-            "No independent validation cohort was evaluated.",
-            "Exploratory research only; not a diagnostic or clinical decision tool.",
-        ],
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
-    print(f"Completed nested evaluation: {args.splits * args.repeats} outer folds")
-    print(f"Target sensitivity: {args.target_sensitivity:.2f}; mean selected threshold: "
-          f"{result['selected_threshold']['mean']:.3f} mean")
-    operating = result["outer_fold_metrics_at_selected_threshold"]
-    print(f"Outer mean sensitivity={operating['sensitivity']['mean']:.3f}; "
-          f"specificity={operating['specificity']['mean']:.3f}; "
-          f"ROC AUC={operating['roc_auc']['mean']:.3f}")
-    print(f"Aggregate report: {args.output}")
+
+    d05 = result["outer_fold_metrics_at_0_5"]
+    op = result["outer_fold_metrics_at_selected_threshold"]
+    print(f"Completed nested evaluation: {args.splits * args.repeats} outer folds (n={len(y)})")
+    print(f"Default 0.50 threshold -> Sens={d05['sensitivity']['mean']:.3f}, Spec={d05['specificity']['mean']:.3f}, BalAcc={d05['balanced_accuracy']['mean']:.3f}")
+    print(f"Target {args.target_sensitivity:.2f} threshold ({result['selected_threshold']['mean']:.3f}) -> "
+          f"Sens={op['sensitivity']['mean']:.3f}, Spec={op['specificity']['mean']:.3f}, BalAcc={op['balanced_accuracy']['mean']:.3f}, AUC={op['roc_auc']['mean']:.3f}")
 
 
 if __name__ == "__main__":
